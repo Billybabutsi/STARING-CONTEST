@@ -1,0 +1,6 @@
+{
+  "name": "Stare Duel",
+  "description": "Real-time multiplayer staring contest powered by MediaPipe Face Mesh and Firebase. Hold your gaze, don't blink or smile, and climb the rank ladder.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": []
+}

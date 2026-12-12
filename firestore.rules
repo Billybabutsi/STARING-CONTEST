@@ -1,0 +1,414 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'elo', 'wins', 'losses', 'draws', 'streak', 'bestStreak', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'elo', 'wins', 'losses', 'draws', 'streak', 'bestStreak', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.elo is int && data.elo >= 0 && data.elo <= 5000
+        && data.wins is int && data.wins >= 0 && data.wins <= 100000
+        && data.losses is int && data.losses >= 0 && data.losses <= 100000
+        && data.draws is int && data.draws >= 0 && data.draws <= 100000
+        && data.streak is int && data.streak >= 0 && data.streak <= 100000
+        && data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHistoryEntry(data) {
+      return data.keys().hasAll(['matchId', 'ownerId', 'opponentName', 'result', 'eloDelta', 'eloAfter', 'myScore', 'opponentScore', 'winReason', 'endedAt'])
+        && data.keys().hasOnly(['matchId', 'ownerId', 'opponentName', 'result', 'eloDelta', 'eloAfter', 'myScore', 'opponentScore', 'winReason', 'endedAt'])
+        && isValidId(data.matchId)
+        && isValidId(data.ownerId)
+        && data.opponentName is string && data.opponentName.size() >= 1 && data.opponentName.size() <= 32
+        && data.result in ['win', 'loss', 'draw']
+        && data.eloDelta is int && data.eloDelta >= -20 && data.eloDelta <= 25
+        && data.eloAfter is int && data.eloAfter >= 0 && data.eloAfter <= 5000
+        && data.myScore is int && data.myScore >= 0 && data.myScore <= 2
+        && data.opponentScore is int && data.opponentScore >= 0 && data.opponentScore <= 2
+        && data.winReason is string && data.winReason.size() >= 1 && data.winReason.size() <= 48
+        && data.endedAt is timestamp;
+    }
+
+    function isValidQueueEntry(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'elo', 'status', 'matchId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'elo', 'status', 'matchId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.elo is int && data.elo >= 0 && data.elo <= 5000
+        && data.status in ['waiting', 'matched']
+        && data.matchId is string && data.matchId.size() <= 128
+        && (data.matchId == '' || isValidId(data.matchId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLossPayload(loss) {
+      return loss == null || (
+        loss is map
+        && loss.keys().hasAll(['reason', 'clientTs'])
+        && loss.keys().hasOnly(['reason', 'clientTs'])
+        && loss.reason in ['blink', 'smile', 'lookaway', 'disconnect']
+        && loss.clientTs is int
+        && loss.clientTs > 0
+      );
+    }
+
+    function isValidOutcomePayload(outcome) {
+      return outcome == null || (
+        outcome is map
+        && outcome.keys().hasAll(['roundNumber', 'winnerId', 'loserId', 'reason', 'resolvedAtMs'])
+        && outcome.keys().hasOnly(['roundNumber', 'winnerId', 'loserId', 'reason', 'resolvedAtMs'])
+        && outcome.roundNumber is int && outcome.roundNumber >= 1 && outcome.roundNumber <= 30
+        && outcome.winnerId is string && outcome.winnerId.size() >= 1 && outcome.winnerId.size() <= 128
+        && outcome.loserId is string && outcome.loserId.size() >= 1 && outcome.loserId.size() <= 128
+        && outcome.reason is string && outcome.reason.size() >= 1 && outcome.reason.size() <= 48
+        && outcome.resolvedAtMs is int && outcome.resolvedAtMs > 0
+      );
+    }
+
+    function isValidMatch(data) {
+      return data.keys().hasAll([
+          'player1Id', 'player2Id', 'player1Name', 'player2Name',
+          'player1Elo', 'player2Elo', 'status', 'currentRound',
+          'p1Score', 'p2Score', 'p1Ready', 'p2Ready',
+          'p1LastSeenAt', 'p2LastSeenAt', 'roundStartedAtMs',
+          'p1Loss', 'p2Loss', 'lastRoundOutcome', 'winnerId', 'forfeitBy',
+          'p1Rematch', 'p2Rematch', 'rematchMatchId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'player1Id', 'player2Id', 'player1Name', 'player2Name',
+          'player1Elo', 'player2Elo', 'status', 'currentRound',
+          'p1Score', 'p2Score', 'p1Ready', 'p2Ready',
+          'p1LastSeenAt', 'p2LastSeenAt', 'roundStartedAtMs',
+          'p1Loss', 'p2Loss', 'lastRoundOutcome', 'winnerId', 'forfeitBy',
+          'p1Rematch', 'p2Rematch', 'rematchMatchId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.player1Id)
+        && isValidId(data.player2Id)
+        && data.player1Name is string && data.player1Name.size() >= 1 && data.player1Name.size() <= 32
+        && data.player2Name is string && data.player2Name.size() >= 1 && data.player2Name.size() <= 32
+        && data.player1Elo is int && data.player1Elo >= 0 && data.player1Elo <= 5000
+        && data.player2Elo is int && data.player2Elo >= 0 && data.player2Elo <= 5000
+        && data.status in ['countdown', 'active', 'round_over', 'completed']
+        && data.currentRound is int && data.currentRound >= 1 && data.currentRound <= 30
+        && data.p1Score is int && data.p1Score >= 0 && data.p1Score <= 2
+        && data.p2Score is int && data.p2Score >= 0 && data.p2Score <= 2
+        && data.p1Ready is bool
+        && data.p2Ready is bool
+        && data.p1LastSeenAt is timestamp
+        && data.p2LastSeenAt is timestamp
+        && data.roundStartedAtMs is int && data.roundStartedAtMs >= 0
+        && isValidLossPayload(data.p1Loss)
+        && isValidLossPayload(data.p2Loss)
+        && isValidOutcomePayload(data.lastRoundOutcome)
+        && data.winnerId is string && data.winnerId.size() <= 128
+        && (data.winnerId == '' || isValidId(data.winnerId))
+        && data.forfeitBy is string && data.forfeitBy.size() <= 128
+        && (data.forfeitBy == '' || isValidId(data.forfeitBy))
+        && data.p1Rematch is bool
+        && data.p2Rematch is bool
+        && data.rematchMatchId is string && data.rematchMatchId.size() <= 128
+        && (data.rematchMatchId == '' || isValidId(data.rematchMatchId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: users/{userId} ---
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().elo == 1000
+        && incoming().wins == 0
+        && incoming().losses == 0
+        && incoming().draws == 0
+        && incoming().streak == 0
+        && incoming().bestStreak == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Rename handle
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          ||
+          // Action: Record completed match stats (strictly bounded ELO delta)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['elo', 'wins', 'losses', 'draws', 'streak', 'bestStreak', 'updatedAt'])
+            && incoming().elo - existing().elo <= 25
+            && existing().elo - incoming().elo <= 20
+            && (incoming().wins + incoming().losses + incoming().draws) == (existing().wins + existing().losses + existing().draws + 1)
+          )
+        );
+
+      allow delete: if false;
+
+      // Subcollection: users/{userId}/history/{matchId}
+      match /history/{matchId} {
+        allow get: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(matchId)
+          && isValidHistoryEntry(incoming())
+          && incoming().ownerId == userId
+          && incoming().matchId == matchId
+          && incoming().endedAt == request.time
+          && exists(/databases/$(database)/documents/matches/$(matchId));
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Collection: queue/{queueId} ---
+    match /queue/{queueId} {
+      allow get: if isSignedIn() && (queueId == request.auth.uid || existing().status == 'waiting');
+      allow list: if isSignedIn() && existing().status == 'waiting';
+      allow create: if isSignedIn()
+        && isValidId(queueId)
+        && queueId == request.auth.uid
+        && isValidQueueEntry(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().matchId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(queueId)
+        && isValidQueueEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner heartbeat / profile refresh while waiting
+          (
+            queueId == request.auth.uid
+            && existing().status == 'waiting'
+            && incoming().status == 'waiting'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'elo', 'updatedAt'])
+          )
+          ||
+          // Action: Opponent claims waiting ticket and atomically creates match doc
+          (
+            existing().status == 'waiting'
+            && incoming().status == 'matched'
+            && incoming().matchId != ''
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'matchId', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/matches/$(incoming().matchId))
+          )
+        );
+
+      allow delete: if isSignedIn() && queueId == request.auth.uid;
+    }
+
+    // --- Collection: matches/{matchId} ---
+    function isParticipant() {
+      return isSignedIn() && (existing().player1Id == request.auth.uid || existing().player2Id == request.auth.uid);
+    }
+
+    function isValidRoundResolution() {
+      let hadP1Loss = existing().p1Loss != null;
+      let hadP2Loss = existing().p2Loss != null;
+      let isDrawOutcome = incoming().lastRoundOutcome.winnerId == 'draw'
+        && incoming().lastRoundOutcome.loserId == 'draw'
+        && hadP1Loss
+        && hadP2Loss
+        && incoming().p1Score == existing().p1Score
+        && incoming().p2Score == existing().p2Score
+        && incoming().status == 'round_over'
+        && incoming().winnerId == '';
+      let isP1WinOutcome = incoming().lastRoundOutcome.winnerId == existing().player1Id
+        && incoming().lastRoundOutcome.loserId == existing().player2Id
+        && hadP2Loss
+        && (!hadP1Loss || existing().p1Loss.clientTs - existing().p2Loss.clientTs > 200)
+        && incoming().p1Score == existing().p1Score + 1
+        && incoming().p2Score == existing().p2Score
+        && (
+          (incoming().p1Score >= 2 && incoming().status == 'completed' && incoming().winnerId == existing().player1Id)
+          || (incoming().p1Score < 2 && incoming().status == 'round_over' && incoming().winnerId == '')
+        );
+      let isP2WinOutcome = incoming().lastRoundOutcome.winnerId == existing().player2Id
+        && incoming().lastRoundOutcome.loserId == existing().player1Id
+        && hadP1Loss
+        && (!hadP2Loss || existing().p2Loss.clientTs - existing().p1Loss.clientTs > 200)
+        && incoming().p2Score == existing().p2Score + 1
+        && incoming().p1Score == existing().p1Score
+        && (
+          (incoming().p2Score >= 2 && incoming().status == 'completed' && incoming().winnerId == existing().player2Id)
+          || (incoming().p2Score < 2 && incoming().status == 'round_over' && incoming().winnerId == '')
+        );
+      return (hadP1Loss || hadP2Loss)
+        && incoming().lastRoundOutcome != null
+        && incoming().lastRoundOutcome.roundNumber == existing().currentRound
+        && (isDrawOutcome || isP1WinOutcome || isP2WinOutcome);
+    }
+
+    match /matches/{matchId} {
+      allow get: if isParticipant();
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(matchId)
+        && isValidMatch(incoming())
+        && (incoming().player1Id == request.auth.uid || incoming().player2Id == request.auth.uid)
+        && incoming().player1Id != incoming().player2Id
+        && incoming().status == 'countdown'
+        && incoming().currentRound == 1
+        && incoming().p1Score == 0
+        && incoming().p2Score == 0
+        && incoming().p1LastSeenAt == request.time
+        && incoming().p2LastSeenAt == request.time
+        && incoming().p1Loss == null
+        && incoming().p2Loss == null
+        && incoming().lastRoundOutcome == null
+        && incoming().winnerId == ''
+        && incoming().forfeitBy == ''
+        && incoming().p1Rematch == false
+        && incoming().p2Rematch == false
+        && incoming().rematchMatchId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isParticipant()
+        && isValidId(matchId)
+        && isValidMatch(incoming())
+        && incoming().player1Id == existing().player1Id
+        && incoming().player2Id == existing().player2Id
+        && incoming().player1Name == existing().player1Name
+        && incoming().player2Name == existing().player2Name
+        && incoming().player1Elo == existing().player1Elo
+        && incoming().player2Elo == existing().player2Elo
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: P1 presence & ready state (server-verified timestamp)
+          (
+            request.auth.uid == existing().player1Id
+            && existing().status != 'completed'
+            && incoming().p1LastSeenAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['p1Ready', 'p1LastSeenAt', 'updatedAt'])
+          )
+          ||
+          // Action: P2 presence & ready state (server-verified timestamp)
+          (
+            request.auth.uid == existing().player2Id
+            && existing().status != 'completed'
+            && incoming().p2LastSeenAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['p2Ready', 'p2LastSeenAt', 'updatedAt'])
+          )
+          ||
+          // Action: P1 self-report loss ONLY (cannot modify p2Loss)
+          (
+            request.auth.uid == existing().player1Id
+            && existing().status == 'active'
+            && existing().p1Loss == null
+            && incoming().p1Loss != null
+            && incoming().diff(existing()).affectedKeys().hasOnly(['p1Loss', 'updatedAt'])
+          )
+          ||
+          // Action: P2 self-report loss ONLY (cannot modify p1Loss)
+          (
+            request.auth.uid == existing().player2Id
+            && existing().status == 'active'
+            && existing().p2Loss == null
+            && incoming().p2Loss != null
+            && incoming().diff(existing()).affectedKeys().hasOnly(['p2Loss', 'updatedAt'])
+          )
+          ||
+          // Action: Transition countdown -> active (only when both players ready)
+          (
+            existing().status == 'countdown'
+            && existing().p1Ready
+            && existing().p2Ready
+            && incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'roundStartedAtMs', 'updatedAt'])
+          )
+          ||
+          // Action: Resolve current round based on p1Loss / p2Loss
+          (
+            existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'p1Score', 'p2Score', 'lastRoundOutcome', 'winnerId', 'updatedAt'])
+            && isValidRoundResolution()
+          )
+          ||
+          // Action: Advance from round_over -> next round countdown
+          (
+            existing().status == 'round_over'
+            && incoming().status == 'countdown'
+            && incoming().currentRound == existing().currentRound + 1
+            && incoming().p1Loss == null
+            && incoming().p2Loss == null
+            && incoming().roundStartedAtMs == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentRound', 'p1Loss', 'p2Loss', 'roundStartedAtMs', 'updatedAt'])
+          )
+          ||
+          // Action: Self-forfeit or server-verified opponent disconnect (>4s stale heartbeat)
+          (
+            existing().status != 'completed'
+            && incoming().status == 'completed'
+            && incoming().forfeitBy != ''
+            && incoming().winnerId != ''
+            && incoming().winnerId != incoming().forfeitBy
+            && (incoming().winnerId == existing().player1Id || incoming().winnerId == existing().player2Id)
+            && (incoming().forfeitBy == existing().player1Id || incoming().forfeitBy == existing().player2Id)
+            && (
+              incoming().forfeitBy == request.auth.uid
+              || (incoming().forfeitBy == existing().player1Id && request.time >= existing().p1LastSeenAt + duration.value(4, 's'))
+              || (incoming().forfeitBy == existing().player2Id && request.time >= existing().p2LastSeenAt + duration.value(4, 's'))
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerId', 'forfeitBy', 'lastRoundOutcome', 'updatedAt'])
+          )
+          ||
+          // Action: Post-match rematch opt-in / atomic linking (terminal lock on scores, winner, status)
+          (
+            existing().status == 'completed'
+            && (
+              (request.auth.uid == existing().player1Id && incoming().diff(existing()).affectedKeys().hasOnly(['p1Rematch', 'updatedAt']))
+              || (request.auth.uid == existing().player2Id && incoming().diff(existing()).affectedKeys().hasOnly(['p2Rematch', 'updatedAt']))
+              || (existing().p1Rematch && existing().p2Rematch && existing().rematchMatchId == '' && incoming().rematchMatchId != '' && incoming().diff(existing()).affectedKeys().hasOnly(['rematchMatchId', 'updatedAt']) && existsAfter(/databases/$(database)/documents/matches/$(incoming().rematchMatchId)))
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+  }
+}

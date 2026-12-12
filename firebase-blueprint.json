@@ -1,0 +1,292 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Player rank ladder record, ELO rating, win/loss/draw stats, and streak.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player arena handle.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "elo": {
+          "type": "integer",
+          "description": "Player ELO rating starting at 1000."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total matches won."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total matches lost."
+        },
+        "draws": {
+          "type": "integer",
+          "description": "Total matches drawn."
+        },
+        "streak": {
+          "type": "integer",
+          "description": "Current consecutive win streak."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "All-time best consecutive win streak."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "elo", "wins", "losses", "draws", "streak", "bestStreak", "createdAt", "updatedAt"]
+    },
+    "MatchHistoryEntry": {
+      "title": "MatchHistoryEntry",
+      "description": "Summary record of one completed match stored in user's private history subcollection.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "opponentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "result": {
+          "type": "string",
+          "enum": ["win", "loss", "draw"]
+        },
+        "eloDelta": {
+          "type": "integer"
+        },
+        "eloAfter": {
+          "type": "integer"
+        },
+        "myScore": {
+          "type": "integer"
+        },
+        "opponentScore": {
+          "type": "integer"
+        },
+        "winReason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "endedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["matchId", "ownerId", "opponentName", "result", "eloDelta", "eloAfter", "myScore", "opponentScore", "winReason", "endedAt"]
+    },
+    "QueueEntry": {
+      "title": "QueueEntry",
+      "description": "Matchmaking queue ticket for a player seeking an opponent.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "elo": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "matched"]
+        },
+        "matchId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "elo", "status", "matchId", "createdAt", "updatedAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Active or completed best-of-3 Stare Duel match document.",
+      "type": "object",
+      "properties": {
+        "player1Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "player2Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "player1Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "player2Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "player1Elo": {
+          "type": "integer"
+        },
+        "player2Elo": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["countdown", "active", "round_over", "completed"]
+        },
+        "currentRound": {
+          "type": "integer"
+        },
+        "p1Score": {
+          "type": "integer"
+        },
+        "p2Score": {
+          "type": "integer"
+        },
+        "p1Ready": {
+          "type": "boolean"
+        },
+        "p2Ready": {
+          "type": "boolean"
+        },
+        "p1LastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "p2LastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "roundStartedAtMs": {
+          "type": "integer"
+        },
+        "p1Loss": {
+          "type": "object",
+          "description": "Player 1 self-reported loss event for the current round, or null."
+        },
+        "p2Loss": {
+          "type": "object",
+          "description": "Player 2 self-reported loss event for the current round, or null."
+        },
+        "lastRoundOutcome": {
+          "type": "object",
+          "description": "Summary of the most recently resolved round, or null."
+        },
+        "winnerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "forfeitBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "p1Rematch": {
+          "type": "boolean"
+        },
+        "p2Rematch": {
+          "type": "boolean"
+        },
+        "rematchMatchId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "player1Id",
+        "player2Id",
+        "player1Name",
+        "player2Name",
+        "player1Elo",
+        "player2Elo",
+        "status",
+        "currentRound",
+        "p1Score",
+        "p2Score",
+        "p1Ready",
+        "p2Ready",
+        "p1LastSeenAt",
+        "p2LastSeenAt",
+        "roundStartedAtMs",
+        "winnerId",
+        "forfeitBy",
+        "p1Rematch",
+        "p2Rematch",
+        "rematchMatchId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player profile with ELO rating, W/L/D counts, and win streaks."
+    },
+    "/users/{userId}/history/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchHistoryEntry" },
+      "description": "Per-user match history records (last 10 queried in descending order)."
+    },
+    "/queue/{userId}": {
+      "schema": { "$ref": "#/entities/QueueEntry" },
+      "description": "Active matchmaking queue entries keyed by player UID."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Real-time Stare Duel match state documents."
+    }
+  }
+}
